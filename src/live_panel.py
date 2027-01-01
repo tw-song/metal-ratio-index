@@ -2,14 +2,13 @@
 live_panel.py: the self-updating live panel (HTML + JavaScript).
 
 Why JavaScript? A Streamlit page only changes when Python re-runs, and a re-run redraws
-everything. To make prices flow in WITHOUT redrawing, the browser itself must fetch new
+everything. To make prices flow in WITHOUT redrawing, the browser itself must pick up new
 data and add it to the charts. JavaScript is the language browsers run.
 
 How it works:
 1. Python builds this page once, with the data so far baked in (the "seed").
-2. In the browser, JavaScript asks our API for anything newer than what it already has:
-     /live/spot  every 5 s   (spot prices recorded by src/live.py)
-     /live/bars  every 30 s  (Yahoo 1-minute bars)
+2. Every 5 seconds app.py puts the newest prices in a hidden box on the main page (src/live_feed.py).
+   JavaScript looks in that box once a second and takes anything newer than what it already has.
 3. New points are appended with Plotly.extendTraces: the chart grows, nothing reloads,
    and your zoom stays where it is.
 """
@@ -104,8 +103,32 @@ function watchTheme(onChange) {
 """
 
 
+FEED_JS = r"""
+// ---- New prices come from hidden boxes on the main page, which app.py refills (see src/live_feed.py).
+function readFeed(name) {
+  try {
+    const el = window.parent.document.querySelector(".mri-feed-" + name);
+    return el ? JSON.parse(el.textContent) : null;
+  } catch (e) { return null; }
+}
+// Look once a second. onNew(data) runs when a fresh delivery for OUR settings has arrived.
+let lastOk = null, lastSent = null;
+const isOnline = () => lastOk !== null && Date.now() - lastOk < 30000;   // nothing for 30 s: connection lost
+function watchFeed(keyName, key, onNew) {
+  const look = () => {
+    const d = readFeed("prices");
+    if (!d || d[keyName] !== key || d.sent === lastSent) return;
+    lastSent = d.sent; lastOk = Date.now();
+    onNew(d);
+  };
+  look();
+  setInterval(look, 1000);
+}
+"""
+
+
 def build_html(seed: dict) -> str:
-    return (TEMPLATE.replace("__THEME__", THEME_CSS).replace("__THEMEJS__", THEME_JS).replace("__PLOTLY__", PLOTLY_CDN)
+    return (TEMPLATE.replace("__THEME__", THEME_CSS).replace("__THEMEJS__", THEME_JS + FEED_JS).replace("__PLOTLY__", PLOTLY_CDN)
             .replace("__SEED__", json.dumps(_clean(seed))))
 
 
@@ -200,7 +223,6 @@ function moveHalos(div, firstIdx, points) {   // points: one [x, y] (or null) pe
 
 // ---------- state
 let lastTick = S.last_tick_time, lastBar = S.last_bar_time;
-let lastOk = null, online = true;
 const latest = {};          // metal -> {price, t, ageAtFetch, fetchedAt}
 const firstPrice = {};      // metal -> first spot price on the chart (for % change and indexing)
 const barBase = {};         // metal -> first bar value (for indexing)
@@ -313,58 +335,45 @@ function extendBars(data) {
   lastBar = data.times[data.times.length - 1];
 }
 
-// ---------- polling our API
-async function getJSON(path, params) {
-  const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== ""));
-  const r = await fetch(`${S.api}${path}?${q}`);
-  if (!r.ok) throw new Error(r.status);
-  return r.json();
+// ---------- adding new data (a delivery repeats the last minutes, so keep only what's newer than ours)
+function addSpot(d) {
+  if (!S.show_spot || !d) return;
+  const fresh = d.ticks.filter(k => S.metals.includes(k.metal) && (!lastTick || k.t > lastTick));
+  if (!fresh.length) return;
+  remember(fresh, d.server_time);
+  extendSpot(fresh);
+  lastTick = fresh[fresh.length - 1].t;
 }
-async function pollSpot() {
-  if (!S.show_spot) return;
-  try {
-    const d = await getJSON("/live/spot", { metals: S.metals.join(","), since: lastTick });
-    if (d.ticks.length) {
-      remember(d.ticks, d.server_time);
-      extendSpot(d.ticks);
-      lastTick = d.ticks[d.ticks.length - 1].t;
-    }
-    online = true; lastOk = Date.now();
-  } catch (e) { online = false; }
-}
-async function pollBars() {
-  try {
-    const d = await getJSON("/live/bars", { source: S.source, metals: S.bar_metals.join(","), since: lastBar });
-    extendBars(d);
-    if (!S.show_spot) { online = true; lastOk = Date.now(); }
-  } catch (e) { online = false; }
+function addBars(d) {
+  if (!d) return;
+  const keep = d.times.map((t, i) => i).filter(i => !lastBar || d.times[i] > lastBar);
+  const series = {};
+  for (const [m, v] of Object.entries(d.series)) series[m] = keep.map(i => v[i]);
+  extendBars({ times: keep.map(i => d.times[i]), series });
 }
 function drawStatus() {
   const el = document.getElementById("status");
-  if (online && lastOk) {
+  if (isOnline()) {
     const s = Math.round((Date.now() - lastOk) / 1000);
     el.innerHTML = `<span class="dot" style="background:${GOOD}"></span><b>LIVE</b> · checked ${s}s ago · ` +
-                   (S.show_spot ? `spot every ${S.spot_poll_ms / 1000}s, ` : "") +
-                   `minute bars every ${S.bar_poll_ms / 1000}s · ${S.source_label} · no page refresh needed`;
-  } else if (online && !lastOk) {
+                   `new prices every ${S.feed_seconds}s · ${S.source_label} · no page refresh needed`;
+  } else if (!lastOk) {
     el.textContent = "Connecting…";
   } else {
-    el.innerHTML = `<span class="dot" style="background:${CRITICAL}"></span>Reconnecting to the local API (${S.api})…`;
+    el.innerHTML = `<span class="dot" style="background:${CRITICAL}"></span>Reconnecting…`;
   }
 }
 
 if (S.show_spot) initSpot();
 initBars(); initRatio(); drawStatus();
-pollSpot(); pollBars();
-setInterval(pollSpot, S.spot_poll_ms);
-setInterval(pollBars, S.bar_poll_ms);
+watchFeed("live_key", S.key, d => { addSpot(d.spot); addBars(d.bars); drawStatus(); });
 setInterval(drawStatus, 1000);
 </script></body></html>
 """
 
 
 def build_board_html(seed: dict) -> str:
-    return (BOARD.replace("__THEME__", THEME_CSS).replace("__THEMEJS__", THEME_JS)
+    return (BOARD.replace("__THEME__", THEME_CSS).replace("__THEMEJS__", THEME_JS + FEED_JS)
             .replace("__SEED__", json.dumps(_clean(seed))))
 
 
@@ -463,7 +472,7 @@ __THEMEJS__
 // On a theme switch: re-style the step-by-step window too, if it's open.
 watchTheme(() => { if (HP && HP.getElementById("mri-hist")) histStyle(); });
 const COLORS = { BUY: "#0aac23", SELL: "#dc3c3d", HOLD: "#5a5a5a", "NO DATA": "#5a5a5a", "NOT ENOUGH DATA": "#5a5a5a" };
-let snap = B.snapshot, fetchedAt = Date.now(), online = true;
+let snap = B.snapshot, fetchedAt = Date.now();
 
 function money(r, v) {
   if (v == null) return "–";
@@ -723,9 +732,14 @@ async function openHistory(metal, label) {
   document.addEventListener("keydown", histKey, true);
   let h;
   try {
-    const res = await fetch(`${B.api}/live/history?metal=${encodeURIComponent(metal)}&source=${B.source}&period=${encodeURIComponent(label)}`);
-    if (!res.ok) throw new Error(await res.text());
-    h = await res.json();
+    // The lists are normally there already; right after the page opens, wait up to 15 s for them.
+    for (let i = 0; i < 60 && !h; i++) {
+      const box = readFeed("history");
+      if (box && box.source === B.source) h = box.metals[metal][label];
+      else await new Promise(done => setTimeout(done, 250));
+    }
+    if (!h) throw new Error("no answer yet, try again in a moment");
+    if (h.error) throw new Error(h.error);
   } catch (e) {
     ov.querySelector(".mri-body").innerHTML = `<div class="mri-sum">Couldn't load the list (${e.message}).</div>`;
     return;
@@ -772,7 +786,7 @@ function render() {
     const z = r.z == null ? "" : ` z ${sign(r.z.toFixed(2))}`;
     const label = B.source === "etf" ? `${r.ticker} <span>${r.unit}</span>` : `<span>${r.unit}</span>`;
     return `<div class="m${selected === r.metal ? " sel" : ""}" data-metal="${r.metal}"><img src="${B.icons[r.metal]}" alt="${r.metal}">
-      <div><div class="name"><span class="live ${r.live && online ? "" : "off"}"></span><b>${r.metal}</b> ${label}</div>
+      <div><div class="name"><span class="live ${r.live && (isOnline() || lastOk === null) ? "" : "off"}"></span><b>${r.metal}</b> ${label}</div>
       <div class="prow"><span class="price">${money(r, r.price)}</span>${hourChip(r.etf_hour)}</div>
       <div class="sub"><span class="badge" style="background:${COLORS[r.signal] || "#5a5a5a"}">${r.signal}</span>${z}${ch}</div>
       <div class="sub">${ageText}</div></div></div>`;
@@ -784,18 +798,13 @@ function render() {
   });
   explain();
 }
-async function poll() {
-  try {
-    const r = await fetch(`${B.api}/live/board?window=${B.window}&threshold=${B.threshold}&source=${B.source}`);
-    if (!r.ok) throw new Error(r.status);
-    snap = await r.json(); fetchedAt = Date.now(); online = true;
-    if (selected) panel(false);   // new numbers in the open menu, without replaying the animation
-  } catch (e) { online = false; }
-}
 document.getElementById("board").onmouseleave = hoverOff;
 render();
 fit(400);   // a new frame starts at the browser's default 150 px; shrink it to the cards right away
-setInterval(poll, B.poll_ms);
+watchFeed("board_key", B.key, d => {
+  snap = d.board; fetchedAt = Date.now();
+  if (selected) panel(false);   // new numbers in the open menu, without replaying the animation
+});
 setInterval(render, 1000);
 </script></body></html>
 """

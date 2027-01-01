@@ -39,6 +39,8 @@ metal-ratio-index/
 │   ├── lookback.py        # "then vs now": price 24 h / 30 d / 6 mo / 1 y / 5 y / 20 y ago
 │   ├── live.py            # background recorder (spot price every 10 s) + the board's numbers
 │   ├── live_panel.py      # HTML + JavaScript for the board and the live window (they update themselves)
+│   ├── live_feed.py       # sends new prices to the board and live window through the page itself
+│   ├── visitor_theme.py   # a separate light/dark choice for every visitor
 │   ├── explain.py         # every "hover to learn" explanation (six parts, σ always defined)
 │   └── references.py      # the Sources box: every data source with clickable links
 ├── assets/icons/          # small flat SVG pictures
@@ -54,7 +56,7 @@ metal-ratio-index/
 │   ├── live_ticks.csv     # spot readings recorded every 10 s (last 7 days)
 │   └── check_ticks.csv    # Swissquote cross-check readings every 30 s (last 7 days)
 ├── tests/
-│   └── test_core.py       # 16 automatic checks (run: .venv/bin/pytest)
+│   └── test_core.py       # 19 automatic checks (run: .venv/bin/pytest)
 ├── docs/                  # these explanations (01–11)
 └── .venv/                 # the project's private Python + libraries (not part of the code)
 ```
@@ -74,19 +76,20 @@ Your computer
 ├── Streamlit server (port 8501): runs app.py top to bottom for each browser tab
 │   │
 │   ├── thread 1: FastAPI web API (port 8000)       started once by start_api() in app.py
-│   │                └── answers /live/board, /live/spot, /live/sources, /live/compare, /live/bars, /forecast, ...
+│   │                └── for OTHER programs on this computer: /live/board, /live/spot, /live/sources, /live/compare, /live/bars, /forecast, ...
 │   │
 │   └── thread 2: Recorder (src/live.py)            asks gold-api.com for spot prices every 10 s (Swissquote as backup; Swissquote cross-check every 30 s)
 │                    └── appends to data/live_ticks.csv
 │
 └── Browser tab
     ├── the Streamlit page (Python decides what's on it)
-    ├── board iframe       → JavaScript asks the API /live/board every 5 s
-    └── live-window iframe → JavaScript asks /live/spot every 5 s and /live/bars every 30 s
+    ├── hidden boxes       ← price_feed() refills one every 5 s, history_feed() the other every 60 s
+    ├── board iframe       → JavaScript reads the boxes
+    └── live-window iframe → JavaScript reads the price box
 ```
 
 **Why the board and live window are iframes with JavaScript:** a normal Streamlit element only changes
-when Python re-runs. The JavaScript inside an iframe can fetch new prices and add them to the graph
+when Python re-runs. The JavaScript inside an iframe can pick up new prices and add them to the graph
 (Plotly `extendTraces`) without re-drawing anything else, so the page never flickers or jumps.
 
 ---
@@ -225,9 +228,25 @@ CPER), on every graph and on the board (including its then-vs-now menu).
 |---|---|
 | `THEME_CSS` | Shared colours (dark + light), the colour fades and the (i) hover-box style |
 | `THEME_JS` | `watchTheme()`: each frame follows the page's `--mri-theme` live and re-colours itself (live window: also its graphs); `__mriThemeCheck` lets the page say "switch now" |
+| `FEED_JS` | `readFeed()` / `watchFeed()`: read the hidden boxes that `app.py` refills; `isOnline()` |
 | `tip(parts)` | An (i) icon whose hover box shows an explanation |
-| `build_html(seed)` / `TEMPLATE` | The live window: Plotly graphs that poll the API and extend their lines |
-| `build_board_html(seed)` / `BOARD` | The board cards; polls `/live/board` every 5 s. JS inside: `render()` cards, `hoverOn()`/`hoverOff()` + `explain()` + `mini()` hover strip (slides open, now + past), `panel()` drop-down menu, `srcNote()` its "price from … / cross-check" line, `toggle()` open/close (also Esc), `fit()` resizes the frame while the menu slides, `cardTip()` signal breakdown, `openHistory()` / `closeHistory()` / `histChart()` the step-by-step window drawn on the main page |
+| `build_html(seed)` / `TEMPLATE` | The live window: Plotly graphs that read the price box and extend their lines |
+| `build_board_html(seed)` / `BOARD` | The board cards; new numbers from the price box every 5 s. JS inside: `render()` cards, `hoverOn()`/`hoverOff()` + `explain()` + `mini()` hover strip (slides open, now + past), `panel()` drop-down menu, `srcNote()` its "price from … / cross-check" line, `toggle()` open/close (also Esc), `fit()` resizes the frame while the menu slides, `cardTip()` signal breakdown, `openHistory()` / `closeHistory()` / `histChart()` the step-by-step window drawn on the main page |
+
+### `src/live_feed.py`: new prices through the page
+| Name | What it does |
+|---|---|
+| `since_time(last_push, now)` | How far back to send: 15 minutes, or back to before a pause (at most 24 h) |
+| `prices(...)` | The board, spot readings and minute bars, from the same functions as the API |
+| `histories(source)` | Every then-vs-now list |
+| `box(name, data)` | The hidden box itself, with the data as safe text |
+
+### `src/visitor_theme.py`: one theme per visitor
+| Name | What it does |
+|---|---|
+| `choose(mode, colors)` | Remembers this visitor's theme |
+| `paint(theme_msg, session_id)` | Writes their colours into the message Streamlit sends them |
+| `install()` | Hooks `paint` into Streamlit (a private part, so the version is pinned in `requirements.txt`) |
 
 ### `src/explain.py`: hover explanations
 Every function returns the same six parts: **What it shows · Formula · Right now · Why it matters ·
@@ -263,6 +282,7 @@ whenever σ appears. One function per thing you can hover: `board`, `curves`, `s
 |---|---|
 | Theme | `PALETTES`, `apply_theme(mode)`; `THEME`, `P` and colour names (BG, CARD, TEXT, ...); `--mri-theme` CSS marker; the flush-switch script (bottom of the file) |
 | Startup | `start_api()` (API thread, once per server) |
+| Live feed | `price_feed()` (every 5 s), `history_feed()` (every 60 s), `history_box()` |
 | Cached loaders | `load_daily` (15 min), `load_intraday` (60 s), `load_hourly` (10 min), `path_check` (6 h), `icon_uri` |
 | Drawing helpers | `heading`, `style`, `add_halo`, `clickable`, `curves_chart`, `hour_chart`, `price_columns`, `age_text`, `chart_key` |
 | Pop-up windows | `open_window`, `close_window`, `window_body`, `show_window`, `day_clicked`, `clicked_day`, `data_table`, `hourly_table`, `day_view` |
@@ -314,8 +334,9 @@ Each line is explained step by step, with a worked example, in [11-formulas.md](
 | What | How often | Set in |
 |---|---|---|
 | Spot price recorder | every 10 s | `live.POLL_SECONDS` |
-| Board cards | every 5 s | `poll_ms` in `app.py` |
-| Live window: spot / minute bars | 5 s / 30 s | `spot_poll_ms`, `bar_poll_ms` in `app.py` |
+| Board cards | every 5 s | `FEED_SECONDS` in `app.py` |
+| Live window: spot and minute bars | every 5 s | `FEED_SECONDS` in `app.py` |
+| Then-vs-now lists | every 60 s | `HISTORY_SECONDS` in `app.py` |
 | Graphs | every 30 s | `GRAPH_REFRESH_SECONDS` |
 | Swissquote cross-check | every 30 s | `live.CHECK_SECONDS` |
 | Then-vs-now numbers | worked out once a minute, delivered with the board every 5 s | `live._board_stats` |
@@ -339,7 +360,7 @@ Each line is explained step by step, with a worked example, in [11-formulas.md](
 | BUY/SELL at ± σ | The threshold for the signal |
 | Metals → Forecast what? | The forecast offers only the metals you picked (plus their ratio); none picked = no forecast graph |
 | Forecast dates x, y | The period the σ forecast covers |
-| Theme button | Dark (Draftor) or light (biography) colours, for every open tab |
+| Theme button | Dark (Draftor) or light (biography) colours, only for you; kept on reload |
 
 The board (and its then-vs-now menu) always shows **all five metals** (not just the ones you picked), so you can compare them.
 
@@ -371,6 +392,7 @@ The board (and its then-vs-now menu) always shows **all five metals** (not just 
 22. **Compare sources window:** every source side by side for each metal, measured at the same moment: Swissquote gap %, futures gap % (contango/backwardation), ETF tracking gap, spread %, agree ✓/⚠; one metal in detail; gap-over-time chart. Swissquote readings now saved to `data/check_ticks.csv`. New `src/source_compare.py`, `GET /live/compare`, test `test_source_compare_same_moment`.
 23. **Git repository:** the project is now tracked with git (branch `main`). `test_recorder_keeps_only_new_readings` now uses a fixed date; before, it failed once its sample prices were more than 7 days old. The app itself did not change.
 24. **Ready to be public:** the About Me link and its icon, personal links and personal folder paths were removed from the app and docs.
+25. **Ready for the web:** new prices reach the board, live window and then-vs-now lists through Streamlit's own connection (`src/live_feed.py`) instead of `127.0.0.1:8000`, so they also work for visitors on a public website. Light/dark is now separate for each visitor (`src/visitor_theme.py`) and kept on reload. Dates and the "page updated" time use New York time. Streamlit pinned to 1.69.0. Three new tests (19 in total).
 
 ---
 
@@ -387,4 +409,4 @@ The board (and its then-vs-now menu) always shows **all five metals** (not just 
 | Add a data source link | `groups()` in `src/references.py` |
 | Add another live price source | A reader function in `src/data_sources.py` (like `swissquote_price`), call it in `get_live_spot` (backup) or `Recorder.poll_once` (cross-check), and add it to `groups()` in `src/references.py` |
 | Add a metal | `METALS`, `SOURCES`, `LIVE_SYMBOLS` in `src/data_sources.py`, plus an icon in `assets/icons/` and a colour in `METAL_COLORS` |
-| Check nothing broke | `.venv/bin/pytest` (should say 16 passed) |
+| Check nothing broke | `.venv/bin/pytest` (should say 19 passed) |

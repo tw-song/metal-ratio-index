@@ -35,6 +35,8 @@ metal-ratio-index/
 │   ├── explain.py       # hover-to-learn explanations
 │   ├── references.py    # the Sources box (links)
 │   ├── live.py          # background thread that records spot prices every 10 s
+│   ├── live_feed.py     # sends new prices to the live panel through the page
+│   ├── visitor_theme.py # a separate light/dark choice for every visitor
 │   └── live_panel.py    # the live panel (HTML + JavaScript) that streams new prices
 ├── tests/test_core.py   # automatic checks of the math
 ├── data/                # cached price files (created automatically)

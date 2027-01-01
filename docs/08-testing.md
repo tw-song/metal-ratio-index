@@ -7,7 +7,7 @@ A test is a small program that checks other code gives the right answer. Run all
 pytest
 ```
 
-A green `16 passed` means the math still works. Run the tests after **every change**: if you break
+A green `19 passed` means the math still works. Run the tests after **every change**: if you break
 something by accident, you'll find out in seconds, not weeks later from a wrong chart.
 
 ## Made-up data (a "fixture")
@@ -44,9 +44,14 @@ that returns the fake prices. The API then runs normally, without internet, on k
 
 ## Checking the JavaScript
 The live panel's JavaScript was run with macOS's built-in JavaScript engine (JavaScriptCore), using stand-ins
-for the browser and Plotly. Checked: the charts are created from the seed; polling asks only for data `since`
-the newest point; new points are appended to all three charts; the cards, the "seconds ago" counter and the
+for the browser and Plotly. Checked: the charts are created from the seed; only data newer than
+the newest point is added; new points are appended to all three charts; the cards, the "seconds ago" counter and the
 live BUY/SELL badge update.
+
+## Checking it with two visitors
+The app was opened in Chrome by two separate visitors at once, with every browser request to port 8000 blocked (as it
+would be on a public website). Checked: prices keep arriving, the then-vs-now window opens, switching one visitor to
+light leaves the other dark, and the choice survives a reload.
 
 ## Checking the dashboard
 The dashboard was also run headless (without a browser) using Streamlit's `AppTest` tool, with real data:

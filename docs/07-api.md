@@ -95,7 +95,7 @@ That gap is the "fat tails" effect: big surprise moves happen more often than th
 → {"server_time": "2026-12-22T22:24:42",
    "ticks": [{"t": "2026-12-22T22:24:37", "metal": "Gold", "price": 3604.56}, ...]}
 ```
-The live panel calls this every 5 s with `since` = its newest reading, so it only receives what's new.
+Use `since` = your newest reading to receive only what's new.
 
 ### `GET /live/bars`: 1-minute bars
 | Parameter | Default | Meaning |
@@ -170,9 +170,9 @@ at the same moment. Unknown metal → 400.
 An unknown metal gives 400; an unknown period gives 422.
 
 ### CORS
-Browsers block a page from calling a different address unless that address allows it. The live panel
-runs inside the dashboard (port 8501) and calls the API (port 8000), so the API allows it with
-`CORSMiddleware(allow_origins=["*"])`. That's fine for an app that only runs on your own computer.
+Browsers block a page from calling a different address unless that address allows it. The API allows
+every page with `CORSMiddleware(allow_origins=["*"])`, so you can use it from your own web pages. (The dashboard itself
+doesn't need this any more: see "Live streaming" in [06-dashboard.md](06-dashboard.md).) That's fine for an app that only runs on your own computer.
 
 ### Background recorder
 When the API starts, its `lifespan` function starts the spot recorder (`src/live.py`). So running

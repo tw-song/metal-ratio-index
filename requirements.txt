@@ -1,6 +1,6 @@
 # The libraries this project needs. Install them all with:
 #   .venv/bin/pip install -r requirements.txt
-streamlit       # turns a Python script into a web dashboard
+streamlit==1.69.0  # (exact version: src/visitor_theme.py relies on it) turns a Python script into a web dashboard
 pandas          # tables of data (like Excel, but in code)
 numpy           # fast math on lists of numbers
 yfinance        # downloads price history from Yahoo Finance

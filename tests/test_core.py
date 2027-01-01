@@ -338,3 +338,38 @@ def test_source_compare_same_moment(monkeypatch):
     assert out["metals"][0]["futures_premium_pct"] == pytest.approx(0.4, abs=1e-6)
     assert set(out["metals"][0]["gap_history"]["series"]) == {"Swissquote", "Futures"}
     assert client.get("/live/compare", params={"metal": "Unobtainium"}).status_code == 400
+
+
+# ------------------------------------------------------------------ ready for the web
+def test_theme_is_separate_for_each_visitor(monkeypatch):
+    from streamlit.proto.NewSession_pb2 import CustomThemeConfig
+    from src import visitor_theme
+    monkeypatch.setattr(visitor_theme, "_choices",
+                        {"visitor-a": {"mode": "light", "colors": {"background_color": "#f5f5f7"}}})
+    a, b = CustomThemeConfig(background_color="#181818"), CustomThemeConfig(background_color="#181818")
+    visitor_theme.paint(a, "visitor-a")
+    visitor_theme.paint(b, "visitor-b")
+    assert a.background_color == "#f5f5f7" and a.base == CustomThemeConfig.BaseTheme.LIGHT
+    assert b.background_color == "#181818"      # the other visitor's page is untouched
+    assert visitor_theme.install() and visitor_theme.install()   # this Streamlit version still has the hook
+
+
+def test_live_feed_catches_up_after_a_pause():
+    from src import live_feed
+    now = pd.Timestamp("2026-12-23 12:00")
+    ago = lambda **k: now - pd.Timedelta(**k)
+    assert live_feed.since_time(None, now) == ago(minutes=15)
+    assert live_feed.since_time(ago(seconds=5), now) == ago(minutes=15, seconds=5)
+    assert live_feed.since_time(ago(hours=2), now) == ago(hours=2, minutes=15)   # laptop slept for 2 hours
+    assert live_feed.since_time(ago(days=3), now) == ago(hours=24)               # never more than a day
+
+
+def test_live_feed_box_is_safe_text():
+    import html
+    import json
+    from src import live_feed
+    data = {"note": "a < b & </div><script>", "x": float("nan")}
+    out = live_feed.box("prices", data)
+    assert "<script>" not in out and out.count("</div>") == 1
+    inner = out[out.index(">") + 1:out.rindex("</div>")]
+    assert json.loads(html.unescape(inner)) == {"note": data["note"], "x": None}

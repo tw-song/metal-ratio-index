@@ -29,26 +29,33 @@ a small web page with its own JavaScript, embedded with `st.iframe`.
 
 ```
 gold-api.com ─(every 10 s)─► recorder thread (src/live.py) ─► memory + data/live_ticks.csv
-Yahoo 1-min bars ──────────────────────────────┐                 │
-                                               ▼                 ▼
-                       our API: /live/bars        /live/spot   (started by the dashboard)
-                                               ▲                 ▲
-                                    every 30 s │                 │ every 5 s
-                                       live panel JavaScript in your browser
-                                       → Plotly.extendTraces adds only the new points
+Yahoo 1-min bars ─────────────────────────┐            │
+                                          ▼            ▼
+               price_feed() in app.py (every 5 s, one per visitor)
+                                          │  Streamlit's own connection to your browser
+                                          ▼
+               a hidden box on the page (src/live_feed.py)
+                                          │  the panel's JavaScript looks once a second
+                                          ▼
+               Plotly.extendTraces adds only the new points
 ```
 
 1. When the page loads, Python bakes the data so far (the "seed") into the panel.
-2. The browser asks our API for anything **newer than its last point** (`since=...`).
+2. Each delivery repeats the last 15 minutes, and the panel keeps only what's **newer than its last point**.
+   After a pause (say your laptop slept), the delivery goes back to before the pause, so there's no gap.
 3. New points are appended with `Plotly.extendTraces`. Nothing is redrawn, so your zoom and hover stay put.
 
 **What's in the panel:**
-- **Status line**: a green ● LIVE, "checked 3 s ago". It turns red with "Reconnecting…" if the API can't be reached.
+- **Status line**: a green ● LIVE, "checked 3 s ago". It turns red with "Reconnecting…" if nothing new has arrived for 30 s.
 - **Spot cards**: price, % change since the first reading on the chart, the exact time of the price, and a
   "seconds ago" counter that ticks every second.
-- **1-minute chart** (last 24 h) of the selected metals, extended every 30 s.
+- **1-minute chart** (last 24 h) of the selected metals, extended when new prices arrive.
 - **Live ratio** against its rolling average and the BUY/SELL lines, with a live z-score and signal badge.
 - **Live spot line**: every recorded gold-api.com reading.
+
+**Why a hidden box and not the API?** The panel used to ask the API at `http://127.0.0.1:8000`. That address means
+"this same computer", so it can't work on a public website: each visitor's browser would look on the visitor's own
+computer. Streamlit's connection reaches every visitor, wherever the app runs.
 
 **Starting the API for you:** `start_api()` (cached with `@st.cache_resource`, so it runs once) starts the
 FastAPI app in a background thread on port 8000. If something is already listening there (for example, you ran
@@ -100,8 +107,8 @@ seconds ago the price was published, and a **BUY / HOLD / SELL** badge with its 
 The signal is your rule applied to each metal's **own** price:
 `z = (live price − rolling average) ÷ σ`, using the window and threshold from the controls.
 z below −threshold → BUY (unusually cheap); above +threshold → SELL (unusually expensive).
-The average and σ come from daily futures history (`board_snapshot` in `src/live.py`). The board asks the API
-`/live/board` every 5 s and re-draws itself every second, without refreshing the page.
+The average and σ come from daily futures history (`board_snapshot` in `src/live.py`). The board gets new
+numbers from the hidden box every 5 s and re-draws itself every second, without refreshing the page.
 
 **The small arrow beside the price** (for example `▼ -1.6% GLD 1h`) is the metal's **ETF** change over the
 last hour: the newest 1-minute ETF price compared with the one 60 minutes before it (`etf_hour_change` in
@@ -171,9 +178,10 @@ has Draftor's small uppercase label ("METAL RATIO INDEX") over a big title.
   bar sticky (`top: 0`), gives it the page colour across the full window width (a wide `box-shadow`) and a thin line
   underneath.
 - The **sun / moon button** copies the biography site's theme button (the same icons). Dark mode is Draftor's
-  palette; light mode is the biography site's light grey. `apply_theme()` changes Streamlit's theme settings
-  (`st._config.set_option`) and starts a fresh run (`st.rerun()`), because Streamlit sends the colours at the start
-  of each run. Note: Streamlit keeps one theme per server, so the choice applies to every open tab.
+  palette; light mode is the biography site's light grey. `apply_theme()` remembers **this visitor's** choice
+  (`src/visitor_theme.py`) and starts a fresh run (`st.rerun()`), because Streamlit sends the colours at the start
+  of each run. Other visitors keep their own theme. The choice is also written in the page's address (`?theme=light`),
+  so it's still there after a reload.
 - The **browser-tab icon** is `assets/icons/favicon.png`: three ingots (gold, silver, copper) on a transparent
   background, drawn in `favicon.svg` and turned into a PNG with Chrome.
 
@@ -271,7 +279,8 @@ click outside; the menu underneath stays open. **Download** saves the list as a 
 *Why the window is drawn differently:* the board is a small frame run by JavaScript, so a click there can't open a
 Streamlit (Python) pop-up. But the frame is allowed to reach the main page (the same permission it uses to resize
 itself), so `openHistory()` builds the window directly on the main page, styled to match. Its numbers come from the
-API: `GET /live/history?metal=Gold&source=futures&period=6 months ago`, which runs `lookback.breakdown()`.
+The lists arrive in a second hidden box, refreshed every minute (`history_feed()` in `app.py`). Other programs can use
+`GET /live/history?metal=Gold&source=futures&period=6 months ago`. Both run `lookback.breakdown()`.
 
 **How it's built.** `src/lookback.py` does the maths. `live._board_stats()` adds the result to every card's data
 (once a minute), so the board's 5-second updates carry it too. Everything else happens in the board's JavaScript

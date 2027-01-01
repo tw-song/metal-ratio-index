@@ -33,6 +33,8 @@ pytest                             # check the math
 | `src/references.py` | The Sources list: every data source, with links |
 | `src/live.py` | Records live spot prices; builds the all-metals board |
 | `src/live_panel.py` | The self-updating board and live window (HTML + JavaScript) |
+| `src/live_feed.py` | Sends new prices to the board and live window through the page itself |
+| `src/visitor_theme.py` | A separate light/dark choice for every visitor |
 | `.streamlit/config.toml` | The page's colours and font (Draftor style) |
 | `tests/test_core.py` | Checks the math with made-up prices |
 

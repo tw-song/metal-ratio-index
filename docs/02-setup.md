@@ -42,6 +42,14 @@ and installs everything on it. To add a library later: run `pip install <name>`,
 - `--reload` makes the API restart by itself whenever you save `api.py`. Streamlit does the same:
   save `app.py`, and the browser offers to **Rerun**.
 
+## Putting it online (Streamlit Community Cloud)
+1. Push the project to GitHub.
+2. At https://share.streamlit.io choose **Create app**, then this repository, branch `main`, file `app.py`.
+3. Under **Advanced settings**, pick the newest Python version offered (3.11 or newer), then **Deploy**.
+
+Good to know: recorded spot prices (`data/`) start empty and can be lost when the app restarts, an unused app goes to sleep,
+and only the dashboard is online. The API stays private to the computer that runs it.
+
 ## Common problems
 
 | Problem | Fix |

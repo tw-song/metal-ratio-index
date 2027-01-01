@@ -8,16 +8,16 @@ file from top to bottom with the new values. So the code reads like a recipe:
 "show a dropdown → read what's chosen → draw the chart for it".
 
 Live prices: the LIVE PANEL at the top is a small web page with its own JavaScript.
-It asks our API for new prices every few seconds and adds them to its charts in place,
-so prices keep flowing in without the page ever refreshing (see src/live_panel.py).
-The dashboard starts the API and the spot recorder for you in the background.
+Every few seconds this file puts the newest prices in a hidden box on the page; the panel reads them and
+adds them to its charts in place, so the page never refreshes (see src/live_feed.py and src/live_panel.py).
+The dashboard also starts the spot recorder, and the API for other programs, in the background.
 """
 from __future__ import annotations
 
 import base64
 import socket
 import threading
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import numpy as np
@@ -26,7 +26,7 @@ import plotly.graph_objects as go
 import streamlit as st
 import uvicorn
 
-from src import data_sources, explain, forecast, live, live_panel, ratios, references, source_compare, stats
+from src import data_sources, explain, forecast, live, live_feed, live_panel, ratios, references, source_compare, stats, visitor_theme
 
 ICON_DIR = Path(__file__).resolve().parent / "assets" / "icons"
 # page_icon = the picture in the browser tab: three ingots on a transparent background.
@@ -62,32 +62,39 @@ PALETTES = {
 
 
 def apply_theme(mode: str):
-    """Tell Streamlit to draw its own parts (sliders, dropdowns, buttons) in this palette.
-    Streamlit sends the theme at the START of each run, so after changing it we start a new run."""
+    """Use this palette for Streamlit's own parts (sliders, dropdowns, buttons), for THIS visitor only.
+    Streamlit sends the theme at the START of each run, so after changing it we start a new run.
+    See src/visitor_theme.py."""
     pal = PALETTES[mode]
-    for option, value in (("base", mode), ("backgroundColor", pal["BG"]), ("secondaryBackgroundColor", pal["NESTED"]),
-                          ("textColor", pal["TEXT"]), ("borderColor", pal["BORDER_STRONG"]), ("primaryColor", pal["FOCUS"])):
-        st._config.set_option(f"theme.{option}", value)
+    visitor_theme.choose(mode, dict(background_color=pal["BG"], secondary_background_color=pal["NESTED"],
+                                    text_color=pal["TEXT"], border_color=pal["BORDER_STRONG"],
+                                    primary_color=pal["FOCUS"]))
 
 
-# Which mode are we in? Starts as whatever the server is set to (dark, from .streamlit/config.toml).
-# Note: Streamlit keeps ONE theme per server, so the choice applies to every open tab and is kept on reload.
+# Which mode is this visitor in? Dark, unless the page's address ends in ?theme=light. The theme button
+# writes that into the address, so your choice is still there after you reload the page.
+visitor_theme.install()
 if "theme" not in st.session_state:
-    st.session_state.theme = "light" if st._config.get_option("theme.base") == "light" else "dark"
+    st.session_state.theme = "light" if st.query_params.get("theme") == "light" else "dark"
+    if st.session_state.theme == "light":
+        apply_theme("light")
+        st.rerun()
 THEME = st.session_state.theme
 P = PALETTES[THEME]
 BG, CARD, NESTED, CHIP = P["BG"], P["CARD"], P["NESTED"], P["CHIP"]
 TEXT, MUTED, FOCUS = P["TEXT"], P["MUTED"], P["FOCUS"]
 BORDER, BORDER_STRONG, GRID = P["BORDER"], P["BORDER_STRONG"], P["GRID"]
 GRAPH_REFRESH_SECONDS = 30  # graphs below the live window re-calculate by themselves this often
+FEED_SECONDS = 5            # how often new prices are sent to the board and the live window
+HISTORY_SECONDS = 60        # how often the board's step-by-step lists are refreshed
 API_HOST, API_PORT = "127.0.0.1", 8000
-API_URL = f"http://{API_HOST}:{API_PORT}"
 
 
 # ---------------------------------------------------------------- background API
 @st.cache_resource  # runs once per server, not on every re-run
 def start_api() -> str:
-    """Start our FastAPI app in a background thread, so the live panel has something to ask.
+    """Start our FastAPI app in a background thread, so other programs on this computer can use it.
+    (The page itself doesn't need it: see src/live_feed.py.)
     If something is already listening on the port (e.g. you ran uvicorn yourself), use that."""
     with socket.socket() as sock:
         if sock.connect_ex((API_HOST, API_PORT)) == 0:
@@ -404,6 +411,7 @@ html.mri-vt .stApp, html.mri-vt .stApp * {{ transition: none !important; }}
 ::view-transition-old(root), ::view-transition-new(root) {{ animation-duration: 0.45s; animation-timing-function: ease; }}
 [data-stale="true"] {{ opacity: 1 !important; }}
 header[data-testid="stHeader"], .stAppHeader {{ display: none !important; }}
+.st-key-feed, div:has(> .st-key-feed) {{ display: none !important; }}
 .stMainBlockContainer {{ padding-top: 0 !important; }}
 div:has(> .st-key-topbar) {{ position: sticky; top: 0; z-index: 1000; }}
 .st-key-topbar {{ position: relative; height: 3.5rem !important; min-height: 3.5rem; background: {BG};
@@ -479,6 +487,7 @@ with st.container(key="topbar", horizontal=True, vertical_alignment="center", ga
     if st.button(" ", key="theme_toggle", width="content",
                  help="Switch to dark mode" if THEME == "light" else "Switch to light mode"):
         st.session_state.theme = "light" if THEME == "dark" else "dark"
+        st.query_params["theme"] = st.session_state.theme  # remembered in the address, for reloads
         apply_theme(st.session_state.theme)
         st.rerun()  # start a fresh run so the new colours are sent to the browser right away
 
@@ -502,7 +511,7 @@ with st.container(border=True, key="controls"):
         st.error(f"Couldn't load prices: {err}")
         st.stop()
     first_day = daily_for_dates.index[0].date()
-    today = datetime.now().date()
+    today = live.now_et().date()  # New York's date: a web server's own clock is usually set to UTC
 
     metals = r1b.multiselect("Metals", data_sources.METALS, default=["Gold", "Silver"],
                              help="The order you pick them in matters for the ratio: the first metal goes on top.")
@@ -555,6 +564,37 @@ def stable_seed(name: str, key: tuple, build) -> dict:
     return store[name][1]
 
 
+# ---------------------------------------------------------------- live feed
+# Two hidden boxes with the newest data, which the board and live window read (see src/live_feed.py).
+# Each is a "fragment": Streamlit re-runs only that function on a timer. The keys say which settings the
+# data belongs to, so a frame never mixes in numbers made with other settings.
+board_key = f"{source}|{window}|{threshold}"
+live_key_text = f"{source}|{','.join(metals)}|{numerator}/{denominator}|{window}|{threshold}"
+
+
+@st.fragment(run_every=FEED_SECONDS)
+def price_feed():
+    now = live.now_et()
+    since = live_feed.since_time(st.session_state.get("last_feed"), now)
+    st.session_state.last_feed = now
+    data = live_feed.prices(source, metals or ["Gold", "Silver"], window, threshold, since)
+    st.html(live_feed.box("prices", {"sent": str(now), "board_key": board_key, "live_key": live_key_text, **data}))
+
+
+@st.cache_data(ttl=HISTORY_SECONDS - 5, show_spinner=False)  # the same for everyone, so work it out once
+def history_box(source: str) -> str:
+    return live_feed.box("history", {"source": source, "metals": live_feed.histories(source)})
+
+
+@st.fragment(run_every=HISTORY_SECONDS)
+def history_feed():
+    st.html(history_box(source))
+
+
+with st.container(key="feed"):  # hidden by the CSS above
+    price_feed()
+    history_feed()
+
 with st.container(border=True, key="win_board"):
     board_what = ("ETF share prices (1-minute, Yahoo Finance; they only change while the market is open)"
                   if source == "etf" else "live metal spot prices (gold-api.com every few seconds, cross-checked against Swissquote)")
@@ -565,7 +605,7 @@ with st.container(border=True, key="win_board"):
             f"20 years ago; click it to open its full then-vs-now menu.",
             help=explain.board() + "\n\n---\n\n**Then vs now (hover or click a card)**\n\n" + explain.lookback(source))
     st.iframe(live_panel.build_board_html(stable_seed("board", (window, threshold, source), lambda: {
-        "api": API_URL, "poll_ms": 5000, "window": window, "threshold": threshold, "source": source,
+        "key": board_key, "window": window, "threshold": threshold, "source": source,
         "icons": {m: icon_uri(m.lower()) for m in data_sources.METALS},
         "snapshot": live.board_snapshot(window, threshold, source),
     })), height="content")  # "content": the frame grows when a card's menu drops open
@@ -598,7 +638,7 @@ def live_seed() -> dict:
     except ValueError:
         pass
     return {
-        "api": API_URL, "show_spot": source == "futures",
+        "key": live_key_text, "show_spot": source == "futures",
         "metals": chosen, "bar_metals": bar_metals, "source": source,
         "source_label": data_sources.SOURCES[source]["label"],
         "bars_note": ("Futures minute bars are delayed ~10 min by the exchange." if source == "futures"
@@ -641,7 +681,7 @@ def live_seed() -> dict:
                                     "tells you the fair starting point before their markup.",
                 "How to read it": "With several metals the lines start at 100: 100.2 = up 0.2%."}),
         },
-        "spot_poll_ms": 5000, "bar_poll_ms": 30000,
+        "feed_seconds": FEED_SECONDS,
     }
 
 
@@ -773,7 +813,7 @@ def dashboard():
     note = ("Free futures data is delayed ~10 min by the exchange." if source == "futures"
             else "ETFs only trade 9:30–16:00 ET, Mon–Fri.")
     refreshed = f"graphs re-calculate by themselves every {GRAPH_REFRESH_SECONDS} s"
-    st.caption(f"{fresh} · {note} · {refreshed} · page updated {datetime.now():%H:%M:%S}")
+    st.caption(f"{fresh} · {note} · {refreshed} · page updated {live.now_et():%H:%M:%S} ET")
 
     # Three windows stacked on one page (instead of tabs).
     tab_compare = st.container(border=True, key="win_compare")
