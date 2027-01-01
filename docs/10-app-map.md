@@ -49,6 +49,7 @@ metal-ratio-index/
 │   │   info.svg, controls.svg, history.svg                              # one per window title
 │   ├── logo.svg / logo.png                                              # top-left logo
 │   ├── favicon.svg / favicon.png                                        # browser-tab icon (3 ores)
+│   ├── about.svg                                                        # About Me icon (from Draftor)
 │   └── sun.svg, moon.svg                                                # light/dark button
 ├── data/                  # created automatically; safe to delete (it re-downloads)
 │   ├── futures_prices.csv # daily closes, futures (cache, 15 min)
@@ -56,7 +57,7 @@ metal-ratio-index/
 │   ├── live_ticks.csv     # spot readings recorded every 10 s (last 7 days)
 │   └── check_ticks.csv    # Swissquote cross-check readings every 30 s (last 7 days)
 ├── tests/
-│   └── test_core.py       # 19 automatic checks (run: .venv/bin/pytest)
+│   └── test_core.py       # 20 automatic checks (run: .venv/bin/pytest)
 ├── docs/                  # these explanations (01–11)
 └── .venv/                 # the project's private Python + libraries (not part of the code)
 ```
@@ -98,7 +99,7 @@ when Python re-runs. The JavaScript inside an iframe can pick up new prices and 
 
 | # | Section (CSS key) | Drawn by | Updates | What it shows |
 |---|---|---|---|---|
-| 1 | Top bar (`topbar`) | `app.py` (top-bar block) | on click | Sticky bar at the very top (Streamlit's own bar with Deploy is hidden): **METAL RATIO INDEX** on the left, sun/moon **theme button** on the right, edges aligned with the page. The switch is one cross-fade (View Transitions script at the bottom of `app.py`) |
+| 1 | Top bar (`topbar`) | `app.py` (top-bar block) | on click | Sticky bar at the very top (Streamlit's own bar with Deploy is hidden): **METAL RATIO INDEX** on the left, **About Me** link and sun/moon **theme button** on the right, edges aligned with the page. The switch is one cross-fade (View Transitions script at the bottom of `app.py`) |
 | 2 | Title | `app.py` | — | Page title and a one-line explanation (σ defined) |
 | 3 | Controls (`controls`) | `app.py` | on change | Sticky header: price source, metals, date span, ratio, average window, BUY/SELL threshold, custom dates |
 | 4 | Board (`win_board`) | `live_panel.build_board_html` + `live.board_snapshot` | every 5 s (JS) | One card per metal: price, 24 h change, ETF 1-hour arrow, BUY/HOLD/SELL. **Hover** → the card glows and a strip slides open with that metal's price now + 24 h … 20 y ago (nothing shows when no card is hovered). **Click** → card highlighted + animated drop-down menu with the six then-vs-now cards and the signal breakdown. **Click one of those six** → a window over the whole page listing every hour / day / month / year from then to now (chart, table, Download) |
@@ -260,7 +261,8 @@ whenever σ appears. One function per thing you can hover: `board`, `curves`, `s
 | Name | What it does |
 |---|---|
 | `groups(source)` | The source list as data (platform → what it's used for → links; `in_use` flag) |
-| `build_html(source)` | The Sources box as HTML |
+| `problem(group)` | What isn't working about a source right now (from `data_sources.is_working`) |
+| `build_html(source)` | The Sources box as HTML; only working sources are highlighted |
 
 ### `api.py`: the web API (http://127.0.0.1:8000/docs)
 | Endpoint | Function | Returns |
@@ -393,6 +395,7 @@ The board (and its then-vs-now menu) always shows **all five metals** (not just 
 23. **Git repository:** the project is now tracked with git (branch `main`). `test_recorder_keeps_only_new_readings` now uses a fixed date; before, it failed once its sample prices were more than 7 days old. The app itself did not change.
 24. **Ready to be public:** the About Me link and its icon, personal links and personal folder paths were removed from the app and docs.
 25. **Ready for the web:** new prices reach the board, live window and then-vs-now lists through Streamlit's own connection (`src/live_feed.py`) instead of `127.0.0.1:8000`, so they also work for visitors on a public website. Light/dark is now separate for each visitor (`src/visitor_theme.py`) and kept on reload. Dates and the "page updated" time use New York time. Streamlit pinned to 1.69.0. Three new tests (19 in total).
+26. **About Me is back, and honest source highlights:** the About Me link is in the top bar again, left of the light/dark button. The Sources box highlights a source only while it's really answering; otherwise it loses the highlight and says what isn't working (checked every 30 s, `report()` / `is_working()` in `src/data_sources.py`). One new test (20 in total).
 
 ---
 
@@ -409,4 +412,4 @@ The board (and its then-vs-now menu) always shows **all five metals** (not just 
 | Add a data source link | `groups()` in `src/references.py` |
 | Add another live price source | A reader function in `src/data_sources.py` (like `swissquote_price`), call it in `get_live_spot` (backup) or `Recorder.poll_once` (cross-check), and add it to `groups()` in `src/references.py` |
 | Add a metal | `METALS`, `SOURCES`, `LIVE_SYMBOLS` in `src/data_sources.py`, plus an icon in `assets/icons/` and a colour in `METAL_COLORS` |
-| Check nothing broke | `.venv/bin/pytest` (should say 19 passed) |
+| Check nothing broke | `.venv/bin/pytest` (should say 20 passed) |

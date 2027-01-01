@@ -7,7 +7,7 @@ A test is a small program that checks other code gives the right answer. Run all
 pytest
 ```
 
-A green `19 passed` means the math still works. Run the tests after **every change**: if you break
+A green `20 passed` means the math still works. Run the tests after **every change**: if you break
 something by accident, you'll find out in seconds, not weeks later from a wrong chart.
 
 ## Made-up data (a "fixture")

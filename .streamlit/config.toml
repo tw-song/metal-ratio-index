@@ -14,5 +14,5 @@ font = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif'
 
 [client]
 # "viewer" hides Streamlit's developer buttons (like "Deploy") from the page. The app also hides Streamlit's
-# whole top bar with CSS and draws its own (title, light/dark button) in its place.
+# whole top bar with CSS and draws its own (title, About Me, light/dark button) in its place.
 toolbarMode = "viewer"

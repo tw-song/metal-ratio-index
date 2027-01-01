@@ -449,9 +449,14 @@ h3 {{ font-size: 1.02rem !important; font-weight: 600 !important; letter-spacing
 .ref-name a:hover, .ref-links a:hover {{ color: {FOCUS}; border-color: {FOCUS}; }}
 .ref-tag {{ margin-left: 8px; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
             color: {FOCUS}; border: 1px solid rgba(76,141,255,0.5); border-radius: 6px; padding: 1px 6px; }}
+.ref-tag.off {{ display: table; margin: 5px 0 0; color: {MUTED}; border-color: {BORDER_STRONG}; }}  /* on its own line */
 .ref-use {{ color: {MUTED}; margin-bottom: 2px; }}
 .ref-links {{ line-height: 1.7; }}
-/* The light/dark button (like the biography site's). */
+/* About Me link (like Draftor's) and the light/dark button (like the biography site's). */
+.about-me {{ display: inline-flex; align-items: center; gap: 6px; color: {TEXT} !important; font-weight: 600;
+             font-size: 0.9rem; text-decoration: none; white-space: nowrap; line-height: 30px; }}
+.about-me img {{ width: 16px; height: 16px; }}
+.about-me:hover {{ color: {FOCUS} !important; }}
 .st-key-theme_toggle button {{ width: 30px; height: 30px; min-height: 0; padding: 0; border: none; border-radius: 50%;
     background: url("{icon_uri("sun" if THEME == "light" else "moon")}") center / 22px no-repeat transparent; }}
 .st-key-theme_toggle button:hover {{ background-color: {NESTED}; }}
@@ -479,10 +484,13 @@ h3 {{ font-size: 1.02rem !important; font-weight: 600 !important; letter-spacing
 g[class*="tracehalo"] path.point {{ animation: halo 1.6s ease-out infinite; }}
 </style>""")
 
-# Top bar, like Draftor: the name on the left; the light/dark button on the right.
+# Top bar, like Draftor: the name on the left; "About Me" and the light/dark button on the right.
 # It replaces Streamlit's own top bar (hidden in the CSS above) and stays at the top when you scroll.
 with st.container(key="topbar", horizontal=True, vertical_alignment="center", gap="medium"):
     st.html(f'<div class="eyebrow"><img src="{icon_uri("logo")}" alt="">Metal Ratio Index</div>', width="stretch")
+    # Same link and icon as Draftor's "About Me": opens the biography site in a new tab.
+    st.html(f'<a class="about-me" href="https://tw-song.github.io/biography/#home" target="_blank" '
+            f'rel="noopener noreferrer"><img src="{icon_uri("about")}" alt="">About Me</a>', width="content")
     # The biography site's theme button: a sun in light mode, a moon in dark mode (its icon is drawn by CSS above).
     if st.button(" ", key="theme_toggle", width="content",
                  help="Switch to dark mode" if THEME == "light" else "Switch to light mode"):
@@ -612,8 +620,13 @@ with st.container(border=True, key="win_board"):
 
 with st.container(border=True, key="win_sources"):
     heading("info", "Sources", "Where every number on this page comes from. Links open in a new tab; "
-            "the highlighted rows feed the price source you picked.")
-    st.html(references.build_html(source))
+            "the highlighted rows feed the price source you picked and are working right now.")
+
+    @st.fragment(run_every=GRAPH_REFRESH_SECONDS)  # re-checked by itself, so a source that fails loses its highlight
+    def sources_box():
+        st.html(references.build_html(source))
+
+    sources_box()
 
 
 def live_seed() -> dict:

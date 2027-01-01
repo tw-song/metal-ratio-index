@@ -165,18 +165,19 @@ has Draftor's small uppercase label ("METAL RATIO INDEX") over a big title.
   because those are separate little pages (iframes) that can't see the main page's styles.
 - Graphs get a transparent background, faint grid lines and the same font in `style()`.
 
-### Top bar: title and light/dark mode
-- **One bar at the very top**, like Draftor's navigation: **METAL RATIO INDEX** on the left; the
+### Top bar: title, About Me and light/dark mode
+- **One bar at the very top**, like Draftor's navigation: **METAL RATIO INDEX** on the left; **About Me** and the
   **sun / moon button** on the right. It stays at the top when you scroll, and the controls stick right under it.
   The title's left edge and the button's right edge line up exactly with the page content below.
 - **Streamlit's own top bar is hidden** (it held the "Deploy" button and a ⋮ menu, which are developer tools, not
   part of the app). Two layers: `toolbarMode = "viewer"` in `.streamlit/config.toml` hides the developer buttons, and
   the page CSS hides the bar itself (`header[data-testid="stHeader"] {display: none}`) and removes the space it
   reserved (`.stMainBlockContainer {padding-top: 0}`).
-- How the bar is built: `st.container(key="topbar", horizontal=True, vertical_alignment="center")` puts the two
-  items in one row; the title stretches (`width="stretch"`) and pushes the button to the right edge. CSS makes the
+- How the bar is built: `st.container(key="topbar", horizontal=True, vertical_alignment="center")` puts the three
+  items in one row; the title stretches (`width="stretch"`) and pushes the other two to the right edge. CSS makes the
   bar sticky (`top: 0`), gives it the page colour across the full window width (a wide `box-shadow`) and a thin line
   underneath.
+- **About Me** is the same link and folder icon as on Draftor: it opens the biography site in a new tab.
 - The **sun / moon button** copies the biography site's theme button (the same icons). Dark mode is Draftor's
   palette; light mode is the biography site's light grey. `apply_theme()` remembers **this visitor's** choice
   (`src/visitor_theme.py`) and starts a fresh run (`st.rerun()`), because Streamlit sends the colours at the start
@@ -304,7 +305,7 @@ several pasts, you see the short-term wiggle and the long-term trend at once, e.
 Under the board, a **Sources** window lists every place the numbers come from, grouped by platform, with
 clickable links (they open in a new tab): gold-api.com (one link per metal), Swissquote (one per metal, no copper), Yahoo Finance pages for every futures
 contract and ETF, the ETF fund companies, the yfinance library, and background reading on the maths. Rows marked
-**IN USE** feed the price source you picked. The list is in `src/references.py`; every link was checked.
+**IN USE** feed the price source you picked. A source that isn't answering loses its highlight and says what isn't working (re-checked every 30 s). The list is in `src/references.py`; every link was checked.
 
 ### One price source for everything
 **Price source** switches the whole page, not just some graphs:

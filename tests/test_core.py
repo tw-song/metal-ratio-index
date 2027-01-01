@@ -373,3 +373,26 @@ def test_live_feed_box_is_safe_text():
     assert "<script>" not in out and out.count("</div>") == 1
     inner = out[out.index(">") + 1:out.rindex("</div>")]
     assert json.loads(html.unescape(inner)) == {"note": data["note"], "x": None}
+
+
+def test_sources_box_highlights_only_working_sources(monkeypatch):
+    from src import references
+    monkeypatch.setattr(data_sources, "_health", {})
+    def row(name, source="futures"):
+        html = references.build_html(source)
+        return next(r for r in html.split('<div class="ref-row')[1:] if name in r)
+    on = lambda r: r.startswith(' on"')
+    for feed in ("gold-api", "swissquote", "futures_daily", "futures_minute", "etf_daily", "etf_minute"):
+        data_sources.report(feed, True)
+    assert on(row("Yahoo Finance: futures")) and on(row("gold-api.com</a>"))
+
+    data_sources._health["futures_minute"] = {"ok": False, "last_ok": None}     # half of it is down
+    assert not on(row("Yahoo Finance: futures"))
+    assert "1-minute prices not working" in row("Yahoo Finance: futures")
+    assert on(row("Yahoo Finance: ETFs")) and on(row("yfinance (Python library)"))
+
+    for feed in ("futures_daily", "etf_daily", "etf_minute"):                   # all of Yahoo is down
+        data_sources._health[feed] = {"ok": False, "last_ok": None}
+    assert not on(row("yfinance (Python library)"))
+    data_sources.report("gold-api", False)      # one missed answer, seconds after a good one: still working
+    assert on(row("gold-api.com</a>"))

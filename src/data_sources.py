@@ -62,6 +62,26 @@ class DataUnavailable(Exception):
     """Raised when we can't get prices (no internet, site down, ...)."""
 
 
+# ------------------------------------------------------------------ is each source working?
+# Every download below reports whether it worked. The Sources box uses this to highlight only working sources.
+HEALTH_GRACE_SECONDS = 120   # one missed answer isn't an outage: allow 2 minutes since the last good one
+_health: dict[str, dict] = {}   # e.g. {"futures_minute": {"ok": False, "last_ok": None}}
+
+
+def report(feed: str, ok: bool):
+    """Remember how the latest download from `feed` went."""
+    last_ok = time.time() if ok else _health.get(feed, {}).get("last_ok")
+    _health[feed] = {"ok": ok, "last_ok": last_ok}
+
+
+def is_working(feed: str) -> bool | None:
+    """True = working, False = not answering, None = not tried yet."""
+    h = _health.get(feed)
+    if h is None:
+        return None
+    return h["ok"] or (h["last_ok"] is not None and time.time() - h["last_ok"] < HEALTH_GRACE_SECONDS)
+
+
 def get_history(source: str) -> pd.DataFrame:
     """Daily closing prices for every metal in `source`.
 
@@ -77,7 +97,9 @@ def get_history(source: str) -> pd.DataFrame:
 
     try:
         prices = _download(source)
+        report(f"{source}_daily", not prices.empty)
     except Exception as err:
+        report(f"{source}_daily", False)
         # Old data is better than no data: fall back to the cache, even if it's stale.
         if cache.exists():
             return _read_cache(cache)
@@ -130,9 +152,14 @@ def get_intraday(source: str, days: int = 5, interval: str = "1m") -> pd.DataFra
     if hit and time.time() - hit[0] < INTRADAY_MAX_AGE_SECONDS:
         return hit[1]
     tickers = SOURCES[source]["tickers"]
-    raw = yf.download(list(tickers.values()), period=f"{days}d", interval=interval,
-                      auto_adjust=True, progress=False, threads=False)
-    bars = _clean(raw, tickers)
+    try:
+        raw = yf.download(list(tickers.values()), period=f"{days}d", interval=interval,
+                          auto_adjust=True, progress=False, threads=False)
+        bars = _clean(raw, tickers)
+    except Exception:
+        report(f"{source}_minute", False)
+        raise
+    report(f"{source}_minute", not bars.empty)
     if bars.index.tz is None:
         bars.index = bars.index.tz_localize("UTC")
     bars.index = bars.index.tz_convert(NY_TZ).tz_localize(None)  # → plain New York time
@@ -230,8 +257,11 @@ def get_swissquote_spot(metals: list[str]) -> dict[str, dict | None]:
     for metal in metals:
         try:
             out[metal] = swissquote_price(metal) if metal in SWISSQUOTE_SYMBOLS else None
+            if out[metal]:
+                report("swissquote", True)
         except Exception:
             out[metal] = None
+            report("swissquote", False)
     return out
 
 
@@ -246,8 +276,10 @@ def get_live_spot(metals: list[str]) -> dict[str, dict]:
     for metal in metals:
         try:
             result[metal] = _gold_api_price(metal)
+            report("gold-api", True)
         except Exception:
             result[metal] = None
+            report("gold-api", False)
             if metal in SWISSQUOTE_SYMBOLS:  # backup source
                 try:
                     result[metal] = swissquote_price(metal)
