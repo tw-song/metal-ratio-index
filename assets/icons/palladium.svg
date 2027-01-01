@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <path d="M8 48 L17 20 H47 L56 48 Z" fill="#CFC8B8"/>
+  <path d="M17 20 H47 L44 28 H20 Z" fill="#E8E3D7"/>
+  <path d="M8 48 H56 L54 52 H10 Z" fill="#A79F8C"/>
+  <text x="32" y="43" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-weight="700" font-size="14" fill="#4E4838">Pd</text>
+</svg>

@@ -1,0 +1,13 @@
+# The libraries this project needs. Install them all with:
+#   .venv/bin/pip install -r requirements.txt
+streamlit       # turns a Python script into a web dashboard
+pandas          # tables of data (like Excel, but in code)
+numpy           # fast math on lists of numbers
+yfinance        # downloads price history from Yahoo Finance
+requests        # fetches web pages (used by our scraper)
+beautifulsoup4  # reads HTML so we can pull numbers out of a web page
+plotly          # interactive charts
+pytest          # runs our tests (checks that the math is right)
+fastapi         # builds our web API (other programs can ask it for forecasts)
+uvicorn         # the small web server that runs the API
+httpx           # lets our tests call the API without starting a server

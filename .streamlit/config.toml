@@ -1,0 +1,18 @@
+# Streamlit settings for this project (read when the server starts).
+#
+# The look copies the Draftor site: a dark charcoal page, slightly lighter
+# cards, light grey text, a blue accent and the computer's own system font.
+# Only a dark theme is set, because Draftor is dark-only. (Setting one [theme] locks the page to it.)
+[theme]
+base = "dark"
+primaryColor = "#4c8dff"            # Draftor's focus blue: sliders, selected buttons, chosen metals
+backgroundColor = "#181818"         # page
+secondaryBackgroundColor = "#262626"  # inputs, dropdowns, nested boxes
+textColor = "#e6e6e6"
+borderColor = "#3a3a3a"
+font = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif'
+
+[client]
+# "viewer" hides Streamlit's developer buttons (like "Deploy") from the page. The app also hides Streamlit's
+# whole top bar with CSS and draws its own (title, light/dark button) in its place.
+toolbarMode = "viewer"

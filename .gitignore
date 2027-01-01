@@ -1,0 +1,13 @@
+# Files git should NOT save.
+# .venv: big, and anyone can rebuild it from requirements.txt
+.venv/
+# files Python generates automatically
+__pycache__/
+*.pyc
+.pytest_cache/
+# downloaded prices: we can always download them again
+data/*.csv
+# a macOS system file
+.DS_Store
+# private working notes, kept only on this computer
+HANDOFF.md

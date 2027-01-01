@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Browser-tab icon: three ingots (silver, copper, gold), no background, filling the square. -->
+  <path d="M1 61 L8 41 H30 L37 61 Z" fill="#C3C9D2"/><path d="M8 41 H30 L28 47 H10 Z" fill="#E4E8EE"/>
+  <path d="M27 61 L34 41 H56 L63 61 Z" fill="#C8743A"/><path d="M34 41 H56 L54 47 H36 Z" fill="#E49B66"/>
+  <path d="M14 38 L21 18 H43 L50 38 Z" fill="#E2B13C"/><path d="M21 18 H43 L41 24 H23 Z" fill="#F3D77E"/>
+</svg>
