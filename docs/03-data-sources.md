@@ -126,8 +126,9 @@ The key-based ones could still be added as a once-a-day extra cross-check if you
 
 Three functions join these together:
 
-- **`get_intraday(source, days=5)`** downloads 1-minute bars for the last 5 days (Yahoo allows up to 7)
-  and converts the times to New York time (ET). It keeps them in memory for 60 seconds, because a new
+- **`get_intraday(source, days=5)`** downloads 1-minute bars for the last 5 days; if Yahoo sends nothing for
+  that, it asks for 7 days instead (the most Yahoo allows). On 1 Jan 2027 only the second request worked.
+  It converts the times to New York time (ET). It keeps them in memory for 60 seconds, because a new
   1-minute bar only appears once a minute.
 - **`merge_latest(daily, intraday)`** writes each metal's newest minute price into **today's row** of the
   daily table. So every daily graph, the ratio, the z-score and the forecast end at "now", not at yesterday's close.

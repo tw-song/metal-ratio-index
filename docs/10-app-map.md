@@ -57,7 +57,7 @@ metal-ratio-index/
 │   ├── live_ticks.csv     # spot readings recorded every 10 s (last 7 days)
 │   └── check_ticks.csv    # Swissquote cross-check readings every 30 s (last 7 days)
 ├── tests/
-│   └── test_core.py       # 20 automatic checks (run: .venv/bin/pytest)
+│   └── test_core.py       # 21 automatic checks (run: .venv/bin/pytest)
 ├── docs/                  # these explanations (01–11)
 └── .venv/                 # the project's private Python + libraries (not part of the code)
 ```
@@ -153,6 +153,7 @@ CPER), on every graph and on the board (including its then-vs-now menu).
 | `DataUnavailable` | Error raised when prices can't be fetched (the page shows a warning instead of crashing) |
 | `get_history(source)` | Daily closes for every metal; uses the 15-min CSV cache, falls back to an old cache if offline |
 | `_download`, `_clean`, `_read_cache` | Helpers: call yfinance, keep the Close column, rename tickers → metal names |
+| `_first_answer(...)` | Asks Yahoo in different ways until one request gets an answer |
 | `get_intraday(source, days=5)` | 1-minute bars, New York time |
 | `get_hourly(source, day)` | One price per hour for one day (Yahoo keeps ~2 years) |
 | `merge_latest(daily, intraday)` | Puts the newest minute price into today's daily row |
@@ -396,6 +397,7 @@ The board (and its then-vs-now menu) always shows **all five metals** (not just 
 24. **Ready to be public:** the About Me link and its icon, personal links and personal folder paths were removed from the app and docs.
 25. **Ready for the web:** new prices reach the board, live window and then-vs-now lists through Streamlit's own connection (`src/live_feed.py`) instead of `127.0.0.1:8000`, so they also work for visitors on a public website. Light/dark is now separate for each visitor (`src/visitor_theme.py`) and kept on reload. Dates and the "page updated" time use New York time. Streamlit pinned to 1.69.0. Three new tests (19 in total).
 26. **About Me is back, and honest source highlights:** the About Me link is in the top bar again, left of the light/dark button. The Sources box highlights a source only while it's really answering; otherwise it loses the highlight and says what isn't working (checked every 30 s, `report()` / `is_working()` in `src/data_sources.py`). One new test (20 in total).
+27. **Live prices fixed for Metal price mode:** Yahoo returned nothing for "the last 5 days" of futures although it had the data, so the 1-minute graph, live ratio and hour-by-hour windows were empty. The app now asks a second way when a request comes back empty (`_first_answer()` in `src/data_sources.py`). One new test (21 in total).
 
 ---
 
@@ -412,4 +414,4 @@ The board (and its then-vs-now menu) always shows **all five metals** (not just 
 | Add a data source link | `groups()` in `src/references.py` |
 | Add another live price source | A reader function in `src/data_sources.py` (like `swissquote_price`), call it in `get_live_spot` (backup) or `Recorder.poll_once` (cross-check), and add it to `groups()` in `src/references.py` |
 | Add a metal | `METALS`, `SOURCES`, `LIVE_SYMBOLS` in `src/data_sources.py`, plus an icon in `assets/icons/` and a colour in `METAL_COLORS` |
-| Check nothing broke | `.venv/bin/pytest` (should say 20 passed) |
+| Check nothing broke | `.venv/bin/pytest` (should say 21 passed) |

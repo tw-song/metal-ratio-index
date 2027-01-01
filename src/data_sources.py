@@ -145,6 +145,24 @@ INTRADAY_MAX_AGE_SECONDS = 60   # a new 1-minute bar appears once a minute, so r
 _memory: dict = {}              # a tiny in-memory cache: {key: (time_saved, data)}
 
 
+def _first_answer(tickers: dict, interval: str, requests_to_try: list[dict]) -> pd.DataFrame:
+    """Ask Yahoo for the same prices in different ways, and use the first request that gets an answer.
+
+    Why: Yahoo sometimes returns nothing for one time range while having the data all along. On 1 Jan 2027
+    "the last 5 days" of futures came back empty, but "the last 7 days" had every minute.
+    """
+    problem: Exception = DataUnavailable("Yahoo Finance returned no data")
+    for when in requests_to_try:
+        try:
+            bars = _clean(yf.download(list(tickers.values()), interval=interval, auto_adjust=True,
+                                      progress=False, threads=False, **when), tickers)
+            if not bars.empty:
+                return bars
+        except Exception as err:
+            problem = err
+    raise problem
+
+
 def get_intraday(source: str, days: int = 5, interval: str = "1m") -> pd.DataFrame:
     """1-minute prices for the last few days (Yahoo allows up to 7 days of 1m bars)."""
     key = (source, days, interval)
@@ -153,13 +171,11 @@ def get_intraday(source: str, days: int = 5, interval: str = "1m") -> pd.DataFra
         return hit[1]
     tickers = SOURCES[source]["tickers"]
     try:
-        raw = yf.download(list(tickers.values()), period=f"{days}d", interval=interval,
-                          auto_adjust=True, progress=False, threads=False)
-        bars = _clean(raw, tickers)
+        bars = _first_answer(tickers, interval, [{"period": f"{days}d"}, {"period": "7d"}])
     except Exception:
         report(f"{source}_minute", False)
         raise
-    report(f"{source}_minute", not bars.empty)
+    report(f"{source}_minute", True)
     if bars.index.tz is None:
         bars.index = bars.index.tz_localize("UTC")
     bars.index = bars.index.tz_convert(NY_TZ).tz_localize(None)  # → plain New York time
@@ -182,12 +198,11 @@ def get_hourly(source: str, day) -> pd.DataFrame:
         raise DataUnavailable("Yahoo only keeps hour-by-hour prices for about the last 2 years.")
     tickers = SOURCES[source]["tickers"]
     # Ask for a day either side: Yahoo works in UTC, and New York's day spans two UTC dates.
-    raw = yf.download(list(tickers.values()), start=(day - pd.Timedelta(days=1)).date(),
-                      end=(day + pd.Timedelta(days=2)).date(), interval="60m",
-                      auto_adjust=True, progress=False, threads=False)
-    bars = _clean(raw, tickers)
-    if bars.empty:
-        raise DataUnavailable(f"No hourly prices for {day.date()} (weekend or holiday?).")
+    # If that gets no answer, ask for a longer stretch up to today that includes the day.
+    age = (pd.Timestamp.now().normalize() - day).days
+    longer = next(p for p, reach in (("1mo", 25), ("3mo", 85), ("1y", 360), ("2y", 10_000)) if age <= reach)
+    bars = _first_answer(tickers, "60m", [{"start": (day - pd.Timedelta(days=1)).date(),
+                                           "end": (day + pd.Timedelta(days=2)).date()}, {"period": longer}])
     if bars.index.tz is None:
         bars.index = bars.index.tz_localize("UTC")
     bars.index = bars.index.tz_convert(NY_TZ).tz_localize(None)

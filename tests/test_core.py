@@ -396,3 +396,23 @@ def test_sources_box_highlights_only_working_sources(monkeypatch):
     assert not on(row("yfinance (Python library)"))
     data_sources.report("gold-api", False)      # one missed answer, seconds after a good one: still working
     assert on(row("gold-api.com</a>"))
+
+
+def test_yahoo_is_asked_again_when_one_range_is_empty(monkeypatch):
+    """Yahoo's 5-day answer can be empty while the 7-day one has everything (1 Jan 2027)."""
+    asked = []
+    def fake_download(tickers, **kw):
+        asked.append(kw.get("period", "dates"))
+        if kw.get("period") in (None, "5d"):
+            return pd.DataFrame()
+        idx = pd.date_range("2026-12-31 15:00", periods=3, freq="60min", tz="UTC")   # 10 AM to noon in New York
+        return pd.DataFrame({("Close", t): [1.0, 2.0, 3.0] for t in tickers}, index=idx)
+    monkeypatch.setattr(data_sources.yf, "download", fake_download)
+    monkeypatch.setattr(data_sources, "_memory", {})
+    monkeypatch.setattr(data_sources, "_health", {})
+    bars = data_sources.get_intraday("futures")
+    assert asked == ["5d", "7d"] and bars["Gold"].tolist() == [1.0, 2.0, 3.0]
+    assert data_sources.is_working("futures_minute")
+    monkeypatch.setattr(data_sources, "HOURLY_MAX_AGE_DAYS", 100_000)   # so this test never gets too old
+    assert len(data_sources.get_hourly("futures", "2026-12-31")) == 3
+    assert asked[2] == "dates" and len(asked) == 4
